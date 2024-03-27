@@ -97,6 +97,9 @@ struct kvm_sev_info {
 	u64 snp_init_flags;
 	void *snp_context;      /* SNP guest context page */
 	u64 sev_features;	/* Features set at VMSA creation */
+
+        /* CPUs invoked VMRUN should do wbinvd after guest memory is reclaimed */
+        struct cpumask wbinvd_dirty_mask;
 };
 
 struct kvm_svm {
