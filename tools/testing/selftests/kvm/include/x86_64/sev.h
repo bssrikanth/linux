@@ -40,15 +40,16 @@ enum snp_guest_state {
 
 #define GHCB_MSR_TERM_REQ	0x100
 
-void sev_vm_launch(struct kvm_vm *vm, uint32_t policy);
-void sev_vm_launch_measure(struct kvm_vm *vm, uint8_t *measurement);
-void sev_vm_launch_finish(struct kvm_vm *vm);
+int sev_vm_launch_start(struct kvm_vm *vm, uint32_t policy);
+int sev_vm_launch_update(struct kvm_vm *vm, uint32_t policy);
+int sev_vm_launch_measure(struct kvm_vm *vm, uint8_t *measurement);
+int sev_vm_launch_finish(struct kvm_vm *vm);
 
 bool is_kvm_snp_supported(void);
 
-void sev_snp_vm_launch(struct kvm_vm *vm, uint32_t policy);
-void sev_snp_vm_launch_update(struct kvm_vm *vm);
-void sev_snp_vm_launch_finish(struct kvm_vm *vm);
+int sev_snp_vm_launch(struct kvm_vm *vm, uint32_t policy, uint8_t flags);
+int sev_snp_vm_launch_update(struct kvm_vm *vm, uint8_t page_type);
+int sev_snp_vm_launch_finish(struct kvm_vm *vm, uint16_t flags);
 
 struct kvm_vm *vm_sev_create_with_one_vcpu(uint32_t type, void *guest_code,
 					   struct kvm_vcpu **cpu);
@@ -91,7 +92,7 @@ void sev_vm_init(struct kvm_vm *vm);
 void sev_es_vm_init(struct kvm_vm *vm);
 void sev_snp_vminit(struct kvm_vm *vm);
 
-static inline void sev_register_encrypted_memory(struct kvm_vm *vm,
+static inline int sev_register_encrypted_memory(struct kvm_vm *vm,
 						 struct userspace_mem_region *region)
 {
 	struct kvm_enc_region range = {
@@ -99,10 +100,10 @@ static inline void sev_register_encrypted_memory(struct kvm_vm *vm,
 		.size = region->region.memory_size,
 	};
 
-	vm_ioctl(vm, KVM_MEMORY_ENCRYPT_REG_REGION, &range);
+	return __vm_ioctl(vm, KVM_MEMORY_ENCRYPT_REG_REGION, &range);
 }
 
-static inline void sev_launch_update_data(struct kvm_vm *vm, vm_paddr_t gpa,
+static inline int sev_launch_update_data(struct kvm_vm *vm, vm_paddr_t gpa,
 					  uint64_t size)
 {
 	struct kvm_sev_launch_update_data update_data = {
@@ -110,10 +111,10 @@ static inline void sev_launch_update_data(struct kvm_vm *vm, vm_paddr_t gpa,
 		.len = size,
 	};
 
-	vm_sev_ioctl(vm, KVM_SEV_LAUNCH_UPDATE_DATA, &update_data);
+	return __vm_sev_ioctl(vm, KVM_SEV_LAUNCH_UPDATE_DATA, &update_data);
 }
 
-static inline void sev_snp_launch_update_data(struct kvm_vm *vm, vm_paddr_t gpa,
+static inline int sev_snp_launch_update_data(struct kvm_vm *vm, vm_paddr_t gpa,
 					   uint64_t size, uint8_t type)
 {
 	struct kvm_sev_snp_launch_update update_data = {
@@ -123,7 +124,7 @@ static inline void sev_snp_launch_update_data(struct kvm_vm *vm, vm_paddr_t gpa,
 		.type = type,
 	};
 
-	vm_sev_ioctl(vm, KVM_SEV_SNP_LAUNCH_UPDATE, &update_data);
+	return __vm_sev_ioctl(vm, KVM_SEV_SNP_LAUNCH_UPDATE, &update_data);
 }
 
 #endif /* SELFTEST_KVM_SEV_H */
