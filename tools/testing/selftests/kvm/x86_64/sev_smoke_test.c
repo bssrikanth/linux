@@ -131,11 +131,145 @@ static void test_sync_vmsa(uint32_t type, uint32_t policy)
 	kvm_vm_free(vm);
 }
 
+static void sev_guest_status_assert(struct kvm_vm *vm, uint32_t type)
+{
+	struct kvm_sev_guest_status status;
+	bool cond;
+	int ret;
+
+	ret = __vm_sev_ioctl(vm, KVM_SEV_GUEST_STATUS, &status);
+	cond = type == KVM_X86_SEV_VM ? (ret == 0) : (ret == -1);
+	TEST_ASSERT(cond,
+		    "KVM_SEV_GUEST_STATUS should fail, invalid policy.");
+}
+
+static void sev_test_launch(uint32_t type, uint64_t policy)
+{
+	struct kvm_vcpu *vcpu;
+	struct kvm_vm *vm;
+	bool cond;
+	int ret;
+
+	vm = vm_sev_create_with_one_vcpu(type, NULL, &vcpu);
+	ret = sev_vm_launch_start(vm, 0);
+	cond = type == KVM_X86_SEV_VM ? (ret == 0) : (ret == -1);
+	TEST_ASSERT(cond,
+		    "KVM_SEV_LAUNCH_START should fail, invalid policy.");
+
+	ret = sev_vm_launch_update(vm, policy);
+	cond = type == KVM_X86_SEV_VM ? (ret == 0) : (ret == -1);
+	TEST_ASSERT(cond,
+		    "KVM_SEV_LAUNCH_UPDATE should fail, invalid policy.");
+	sev_guest_status_assert(vm, type);
+
+	ret = sev_vm_launch_measure(vm, alloca(256));
+	cond = type == KVM_X86_SEV_VM ? (ret == 0) : (ret == -1);
+	TEST_ASSERT(cond,
+		    "KVM_SEV_LAUNCH_MEASURE should fail, invalid policy.");
+	sev_guest_status_assert(vm, type);
+
+	ret = sev_vm_launch_finish(vm);
+	cond = type == KVM_X86_SEV_VM ? (ret == 0) : (ret == -1);
+	TEST_ASSERT(cond,
+		    "KVM_SEV_LAUNCH_FINISH should fail, invalid policy.");
+	sev_guest_status_assert(vm, type);
+
+	kvm_vm_free(vm);
+}
+
+static void sev_snp_test_launch_start(uint32_t type, uint64_t policy)
+{
+	struct kvm_vcpu *vcpu;
+	struct kvm_vm *vm;
+	uint8_t i;
+	int ret;
+
+	for (i = 1; i < 8; i++) {
+		vm = vm_sev_create_with_one_vcpu(type, NULL, &vcpu);
+		ret = sev_snp_vm_launch(vm, policy, BIT(i));
+		TEST_ASSERT(ret == -1 && errno == EINVAL,
+			    "KVM_SEV_SNP_LAUNCH_START should fail, invalid flag.");
+		kvm_vm_free(vm);
+	}
+
+	vm = vm_sev_create_with_one_vcpu(type, NULL, &vcpu);
+	ret = sev_snp_vm_launch(vm, 0, 0);
+	TEST_ASSERT(ret == -1 && errno == EINVAL,
+		    "KVM_SEV_SNP_LAUNCH_START should fail, invalid flag.");
+	kvm_vm_free(vm);
+}
+
+static void sev_snp_test_launch_update(uint32_t type, uint64_t policy)
+{
+	struct kvm_vcpu *vcpu;
+	struct kvm_vm *vm;
+	int ret;
+
+	vm = vm_sev_create_with_one_vcpu(type, NULL, &vcpu);
+	sev_snp_vm_launch(vm, policy, 0);
+
+	for (int pgtype = 0; pgtype <= KVM_SEV_SNP_PAGE_TYPE_CPUID; pgtype++) {
+		ret = sev_snp_vm_launch_update(vm, pgtype);
+		switch (pgtype) {
+		case KVM_SEV_SNP_PAGE_TYPE_NORMAL:
+			TEST_ASSERT(ret != -1,
+				    "KVM_SEV_SNP_LAUNCH_UPDATE should not fail, invalid Page type.");
+			break;
+		case KVM_SEV_SNP_PAGE_TYPE_ZERO:
+		case KVM_SEV_SNP_PAGE_TYPE_UNMEASURED:
+		case KVM_SEV_SNP_PAGE_TYPE_SECRETS:
+		case KVM_SEV_SNP_PAGE_TYPE_CPUID:
+			TEST_ASSERT(ret == -1 && errno == EIO,
+				    "KVM_SEV_SNP_LAUNCH_UPDATE should fail, invalid Page type.");
+			break;
+		default:
+			TEST_ASSERT(ret == -1 && errno == EINVAL,
+				    "KVM_SEV_SNP_LAUNCH_UPDATE should fail, invalid Page type.");
+		}
+	}
+
+	kvm_vm_free(vm);
+}
+
+void sev_snp_test_launch_finish(uint32_t type, uint64_t policy)
+{
+	struct kvm_vcpu *vcpu;
+	struct kvm_vm *vm;
+	int ret;
+
+	vm = vm_sev_create_with_one_vcpu(type, NULL, &vcpu);
+	sev_snp_vm_launch(vm, policy, 0);
+	sev_snp_vm_launch_update(vm, KVM_SEV_SNP_PAGE_TYPE_NORMAL);
+
+	for (int i = 1; i < 16; i++) {
+		ret = sev_snp_vm_launch_finish(vm, BIT(i));
+		TEST_ASSERT(ret == -1 && errno == EINVAL,
+			    "KVM_SEV_SNP_LAUNCH_FINISH should fail, invalid flag.");
+	}
+
+	kvm_vm_free(vm);
+}
+
+static void test_sev_negative(uint32_t type, uint64_t policy)
+{
+	if (type == KVM_X86_SNP_VM) {
+		sev_snp_test_launch_start(type, policy);
+		sev_snp_test_launch_update(type, policy);
+		sev_snp_test_launch_finish(type, policy);
+
+		return;
+	}
+
+	sev_test_launch(type, policy);
+}
+
 static void test_sev(void *guest_code, uint32_t type, uint64_t policy)
 {
 	struct kvm_vcpu *vcpu;
 	struct kvm_vm *vm;
 	struct ucall uc;
+
+	test_sev_negative(type, policy);
 
 	vm = vm_sev_create_with_one_vcpu(type, guest_code, &vcpu);
 
