@@ -3335,7 +3335,12 @@ static void __migrate_swap_task(struct task_struct *p, int cpu)
 {
 	__schedstat_inc(p->stats.numa_task_swapped);
 	count_vm_numa_event(NUMA_TASK_SWAP);
-	count_memcg_event_mm(p->mm, NUMA_TASK_SWAP);
+	if (unlikely(!p->mm)) {
+		trace_printk("!! (%d %s) flags=%lx\n", p->pid, p->comm,
+				p->flags);
+	} else {
+		count_memcg_event_mm(p->mm, NUMA_TASK_SWAP);
+	}	
 
 	if (task_on_rq_queued(p)) {
 		struct rq *src_rq, *dst_rq;
