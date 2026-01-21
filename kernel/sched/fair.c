@@ -11839,7 +11839,7 @@ redo:
 
 	if (!need_unlock && (sd->flags & SD_SERIALIZE)) {
 		int zero = 0;
-		if (!atomic_try_cmpxchg_acquire(&sched_balance_running, &zero, 1))
+		if (!atomic_try_cmpxchg_acquire(&sched_balance_running, 0, 1))
 			goto out_balanced;
 
 		need_unlock = true;
